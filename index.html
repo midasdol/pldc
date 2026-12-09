@@ -5795,6 +5795,7 @@ window.PTITApp = window.PTITApp || {};
 
           <div class="row-wrap">
             <button class="btn btn-primary" id="modalSyncNowBtn" style="flex:1;">🔄 Đồng bộ ngay</button>
+            <button class="btn btn-secondary" id="modalChangePassBtn">🔑 Đổi mật khẩu</button>
             <button class="btn btn-danger" id="modalLogoutBtn">Đăng xuất</button>
           </div>
 
@@ -5808,6 +5809,10 @@ window.PTITApp = window.PTITApp || {};
         await pullFromCloud(state);
         App.refreshUI();
         openAccountModal(state);
+      });
+
+      document.getElementById('modalChangePassBtn')?.addEventListener('click', () => {
+        openResetPasswordModal(session.access_token, session.refresh_token, true, state);
       });
 
       document.getElementById('modalLogoutBtn').addEventListener('click', () => {
@@ -5872,9 +5877,20 @@ window.PTITApp = window.PTITApp || {};
             <button type="submit" class="btn btn-brand" id="authSubmitBtn" ${!configured ? 'disabled' : ''}>
               ${isSignup ? '✨ Tạo tài khoản & Lưu tiến độ lên mây' : '🔓 Đăng nhập & Tải tiến độ'}
             </button>
+            ${!isSignup ? `
+              <div style="text-align:center;margin-top:4px;">
+                <button type="button" id="forgotPassLinkBtn" style="background:none;border:none;color:var(--primary);font-size:13px;font-weight:600;text-decoration:underline;cursor:pointer;">
+                  🔑 Quên mật khẩu? Gửi link đặt lại qua Email
+                </button>
+              </div>
+            ` : ''}
           </form>
         </div>
       `;
+
+      document.getElementById('forgotPassLinkBtn')?.addEventListener('click', () => {
+        openForgotPasswordModal(state);
+      });
 
       document.getElementById('authForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -6043,12 +6059,189 @@ window.PTITApp = window.PTITApp || {};
     }
   }
 
+  function openForgotPasswordModal(state) {
+    App.openModal('🔑 Quên mật khẩu', `
+      <form id="forgotForm" class="stack-sm">
+        <p style="margin:0;font-size:13.5px;color:var(--text-secondary);">
+          Nhập email bạn đã dùng để tạo tài khoản. Hệ thống sẽ gửi đường link đặt lại mật khẩu mới về hộp thư Gmail của bạn.
+        </p>
+        <div class="stack-sm" style="gap:4px;">
+          <label style="font-size:13px;font-weight:700;">Email tài khoản</label>
+          <input class="input" type="email" id="forgotEmailInput" required placeholder="sinhvien@gmail.com" />
+        </div>
+        <div id="forgotMsgBox" style="font-size:13px;font-weight:600;display:none;"></div>
+        <div class="row-wrap" style="justify-content:flex-end;margin-top:6px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="backToLoginBtn">← Quay lại Đăng nhập</button>
+          <button type="submit" class="btn btn-brand btn-sm" id="sendRecoverBtn">📧 Gửi link đặt lại mật khẩu</button>
+        </div>
+      </form>
+    `);
+
+    document.getElementById('backToLoginBtn').addEventListener('click', () => {
+      activeModalTab = 'login';
+      openAccountModal(state);
+    });
+
+    document.getElementById('forgotForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('forgotEmailInput').value.trim();
+      const msgBox = document.getElementById('forgotMsgBox');
+      const btn = document.getElementById('sendRecoverBtn');
+      msgBox.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Đang gửi...';
+
+      try {
+        const redirectUrl = window.location.protocol.startsWith('http')
+          ? window.location.origin + window.location.pathname
+          : undefined;
+        const query = redirectUrl ? `?redirect_to=${encodeURIComponent(redirectUrl)}` : '';
+        await supabaseFetch('/auth/v1/recover' + query, {
+          method: 'POST',
+          body: { email }
+        });
+        msgBox.style.color = 'var(--success)';
+        msgBox.textContent = '✅ Đã gửi link đặt lại mật khẩu! Hãy mở Gmail (kiểm tra cả mục Thư rác/Spam) rồi bấm vào link để nhập mật khẩu mới.';
+        msgBox.style.display = 'block';
+      } catch (err) {
+        msgBox.style.color = 'var(--danger)';
+        msgBox.textContent = '❌ ' + err.message;
+        msgBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📧 Gửi link đặt lại mật khẩu';
+      }
+    });
+  }
+
+  function openResetPasswordModal(accessToken, refreshToken, isLoggedInChange, state) {
+    App.openModal(isLoggedInChange ? '🔑 Đổi mật khẩu tài khoản' : '🔑 Đặt lại mật khẩu mới', `
+      <form id="resetPassForm" class="stack-sm">
+        <p style="margin:0;font-size:13.5px;color:var(--text-secondary);">
+          ${isLoggedInChange
+            ? 'Nhập mật khẩu mới cho tài khoản của bạn (tối thiểu 6 ký tự).'
+            : 'Xác thực link khôi phục thành công! Hãy nhập mật khẩu mới của bạn (tối thiểu 6 ký tự).'}
+        </p>
+        <div class="stack-sm" style="gap:4px;">
+          <label style="font-size:13px;font-weight:700;">Mật khẩu mới *</label>
+          <input class="input" type="password" id="newPassInput1" required minlength="6" placeholder="Ít nhất 6 ký tự" />
+        </div>
+        <div class="stack-sm" style="gap:4px;">
+          <label style="font-size:13px;font-weight:700;">Nhập lại mật khẩu mới *</label>
+          <input class="input" type="password" id="newPassInput2" required minlength="6" placeholder="Nhập giống mật khẩu ở trên" />
+        </div>
+        <div id="resetPassMsg" style="font-size:13px;font-weight:600;display:none;"></div>
+        <div class="row-wrap" style="justify-content:flex-end;margin-top:6px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="cancelResetPassBtn">Hủy</button>
+          <button type="submit" class="btn btn-success btn-sm" id="saveNewPassBtn">✓ Lưu mật khẩu mới</button>
+        </div>
+      </form>
+    `);
+
+    document.getElementById('cancelResetPassBtn').addEventListener('click', App.closeModal);
+
+    document.getElementById('resetPassForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const p1 = document.getElementById('newPassInput1').value;
+      const p2 = document.getElementById('newPassInput2').value;
+      const msgBox = document.getElementById('resetPassMsg');
+      const btn = document.getElementById('saveNewPassBtn');
+      msgBox.style.display = 'none';
+
+      if (p1 !== p2) {
+        msgBox.style.color = 'var(--danger)';
+        msgBox.textContent = '❌ Hai ô mật khẩu không khớp nhau. Vui lòng nhập lại!';
+        msgBox.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Đang lưu...';
+
+      try {
+        const updatedUser = await supabaseFetch('/auth/v1/user', {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: { password: p1 }
+        });
+
+        if (updatedUser?.id) {
+          saveSession({
+            access_token: accessToken,
+            refresh_token: refreshToken || session?.refresh_token || '',
+            user: {
+              id: updatedUser.id,
+              email: updatedUser.email || session?.user?.email || '',
+              full_name: updatedUser.user_metadata?.full_name || session?.user?.full_name || ''
+            }
+          });
+          updateAccountUI();
+          await pullFromCloud(state);
+          App.refreshUI();
+        }
+
+        App.closeModal();
+        App.showToast('🎉 Đổi mật khẩu thành công! Bạn đã được đăng nhập bằng mật khẩu mới.');
+      } catch (err) {
+        msgBox.style.color = 'var(--danger)';
+        msgBox.textContent = '❌ ' + err.message;
+        msgBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✓ Lưu mật khẩu mới';
+      }
+    });
+  }
+
+  async function handleRecoveryRedirect(state) {
+    const hashStr = (window.location.hash || '').replace(/^#/, '');
+    const searchStr = (window.location.search || '').replace(/^\?/, '');
+    const hashParams = new URLSearchParams(hashStr);
+    const searchParams = new URLSearchParams(searchStr);
+
+    const errDesc = hashParams.get('error_description') || searchParams.get('error_description');
+    if (errDesc) {
+      history.replaceState(null, '', window.location.pathname);
+      App.showToast('⚠️ Link đặt lại mật khẩu đã hết hạn hoặc không hợp lệ: ' + errDesc);
+      return true;
+    }
+
+    const type = hashParams.get('type') || searchParams.get('type');
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    const tokenHash = searchParams.get('token_hash');
+
+    if (type === 'recovery' && accessToken) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      openResetPasswordModal(accessToken, refreshToken, false, state);
+      return true;
+    }
+
+    if (type === 'recovery' && tokenHash) {
+      history.replaceState(null, '', window.location.pathname);
+      try {
+        const verified = await supabaseFetch('/auth/v1/verify', {
+          method: 'POST',
+          body: { token_hash: tokenHash, type: 'recovery' }
+        });
+        if (verified?.access_token) {
+          openResetPasswordModal(verified.access_token, verified.refresh_token, false, state);
+          return true;
+        }
+      } catch (err) {
+        App.showToast('⚠️ Link đặt lại mật khẩu đã hết hạn: ' + err.message);
+      }
+    }
+    return false;
+  }
+
   async function init(state) {
     session = loadSession();
     document.getElementById('topAccountBtn')?.addEventListener('click', () => openAccountModal(App.getState()));
     updateAccountUI();
 
-    if (session?.access_token && isCloudConfigured()) {
+    const handledRecovery = await handleRecoveryRedirect(state);
+    if (!handledRecovery && session?.access_token && isCloudConfigured()) {
       await pullFromCloud(state);
       App.refreshUI();
     }
